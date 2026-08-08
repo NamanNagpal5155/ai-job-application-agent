@@ -37,31 +37,35 @@ export default function SignUpPage() {
     setSuccess(null);
     setLoading(true);
 
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-        emailRedirectTo: `${window.location.origin}/auth/callback?redirect=/dashboard`,
-      },
-    });
+    try {
+      const { data, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName },
+          emailRedirectTo: `${window.location.origin}/auth/callback?redirect=/dashboard`,
+        },
+      });
 
-    if (signUpError) {
-      setError(signUpError.message);
+      if (signUpError) {
+        setError(signUpError.message);
+        return;
+      }
+
+      if (data.session) {
+        router.push("/dashboard");
+        router.refresh();
+        return;
+      }
+
+      setSuccess(
+        "Check your email for a confirmation link to complete your registration."
+      );
+    } catch {
+      setError("Something went wrong while creating your account. Please try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    if (data.session) {
-      router.push("/dashboard");
-      router.refresh();
-      return;
-    }
-
-    setSuccess(
-      "Check your email for a confirmation link to complete your registration."
-    );
-    setLoading(false);
   }
 
   return (

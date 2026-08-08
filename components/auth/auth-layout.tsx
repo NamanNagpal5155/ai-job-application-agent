@@ -11,7 +11,7 @@ export function AuthLayout({
 }) {
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.08fr_0.92fr]">
-      <div className="relative hidden min-h-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,_rgba(99,102,241,0.28),_transparent_40%),linear-gradient(135deg,_#111827,_#1f2a44)] lg:flex lg:flex-col lg:justify-between lg:p-12">
+      <div className="relative hidden min-h-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.28),transparent_40%),linear-gradient(135deg,#111827,#1f2a44)] lg:flex lg:flex-col lg:justify-between lg:p-12">
         <div
           className="pointer-events-none absolute inset-0 opacity-50"
           style={{
@@ -69,7 +69,7 @@ export function AuthLayout({
         </p>
       </div>
 
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[linear-gradient(135deg,_rgba(248,250,252,0.98),_rgba(240,244,255,1))] px-6 py-12 sm:px-12 lg:px-16">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[linear-gradient(135deg,rgba(248,250,252,0.98),rgba(240,244,255,1))] px-6 py-12 sm:px-12 lg:px-16">
         <div className="mb-8 flex w-full max-w-xl items-center justify-between lg:hidden">
           <Link href="/" className="inline-flex items-center gap-2">
             <div className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">

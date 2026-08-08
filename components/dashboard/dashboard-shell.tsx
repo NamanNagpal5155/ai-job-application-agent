@@ -3,10 +3,17 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { ResumeUploadDialog } from "@/components/dashboard/resume-upload-dialog";
+import { ProfileSection } from "@/components/dashboard/profile-section";
+import { ResumeSection } from "@/components/dashboard/resume-section";
+import { DashboardProfile, DashboardResume } from "@/lib/resume";
 
 type DashboardShellProps = {
   name: string | null;
   email?: string | null;
+  profile: DashboardProfile | null;
+  resumes: DashboardResume[];
+  needsOnboarding: boolean;
 };
 
 const navItems = [
@@ -16,24 +23,33 @@ const navItems = [
   { id: "status", label: "Application Status", badge: "A" },
 ] as const;
 
-export default function DashboardShell({ name, email }: DashboardShellProps) {
+export default function DashboardShell({
+  name,
+  email,
+  profile,
+  resumes,
+  needsOnboarding,
+}: DashboardShellProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [activeSection, setActiveSection] = useState<(typeof navItems)[number]["id"]>("jobs");
 
   const displayName = name ?? email?.split("@")[0] ?? "there";
   const activeLabel = navItems.find((item) => item.id === activeSection)?.label ?? "Dashboard";
+  const resumeCount = resumes.length;
 
   return (
-    <div className="flex min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(99,102,241,0.18),_transparent_38%),linear-gradient(135deg,_rgba(248,250,252,0.98),_rgba(240,244,255,1))] text-foreground">
+    <div className="relative flex min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.18),transparent_38%),linear-gradient(135deg,rgba(248,250,252,0.98),rgba(240,244,255,1))] text-foreground">
+      <ResumeUploadDialog open={needsOnboarding} />
+
       <aside
         className={cn(
-          "flex flex-col border-r border-border/70 bg-background/85 backdrop-blur-xl transition-all duration-300",
+          "flex flex-col border-r border-border/70 bg-background/90 backdrop-blur-xl transition-all duration-300",
           collapsed ? "w-20" : "w-72"
         )}
       >
         <div className="flex items-center justify-between border-b border-border/70 px-4 py-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-indigo-500 text-sm font-semibold text-primary-foreground shadow-sm">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-indigo-500 text-sm font-semibold text-primary-foreground shadow-sm">
               CP
             </div>
             {!collapsed && (
@@ -89,31 +105,33 @@ export default function DashboardShell({ name, email }: DashboardShellProps) {
                   <span className="text-xs font-semibold uppercase tracking-[0.24em] text-muted-foreground">
                     Billing / Credits
                   </span>
-                  <span className="rounded-full bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary">
-                    Active
+                  <span className="rounded-full bg-muted px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                    Coming soon
                   </span>
                 </div>
 
                 <div className="rounded-xl bg-background/80 px-3 py-3 shadow-sm">
                   <p className="text-xs text-muted-foreground">Available credits</p>
                   <div className="mt-1 flex items-end justify-between">
-                    <span className="text-2xl font-semibold tracking-tight">1,250</span>
-                    <span className="text-xs text-muted-foreground">this month</span>
+                    <span className="text-2xl font-semibold tracking-tight">Unavailable</span>
+                    <span className="text-xs text-muted-foreground">billing flow not set up</span>
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  className="mt-3 flex w-full items-center justify-between rounded-xl px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-background/70 hover:text-foreground"
+                  disabled
+                  aria-disabled="true"
+                  className="mt-3 flex w-full cursor-not-allowed items-center justify-between rounded-xl px-2 py-2 text-sm font-medium text-muted-foreground opacity-60"
                 >
-                  <span>Profile Settings</span>
-                  <span aria-hidden="true">→</span>
+                  <span>Profile Settings unavailable</span>
+                  <span aria-hidden="true">—</span>
                 </button>
               </>
             ) : (
               <div className="flex justify-center">
-                <div className="rounded-xl bg-background/80 px-2 py-2 text-sm font-semibold text-primary">
-                  $
+                <div className="rounded-xl bg-background/80 px-2 py-2 text-xs font-semibold text-muted-foreground">
+                  ?
                 </div>
               </div>
             )}
@@ -133,18 +151,52 @@ export default function DashboardShell({ name, email }: DashboardShellProps) {
             </div>
           </header>
 
-          <section className="flex flex-1 items-center justify-center px-2 py-10 sm:px-6 lg:px-10">
-            <div className="w-full max-w-3xl rounded-[24px] border border-dashed border-border/70 bg-muted/25 px-6 py-12 text-center sm:px-10">
-              <p className="text-sm font-semibold uppercase tracking-[0.26em] text-muted-foreground">
-                {activeLabel}
-              </p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-foreground">
-                This section is ready for the next build.
-              </h2>
-              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
-                The dashboard shell is now in place with a collapsible sidebar, polished navigation, and a modern content workspace for future features.
-              </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-border/70 bg-background/90 px-4 py-3">
+              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Resume uploads</p>
+              <p className="mt-2 text-2xl font-semibold">{resumeCount}</p>
             </div>
+            <div className="rounded-2xl border border-border/70 bg-background/90 px-4 py-3">
+              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Profile status</p>
+              <p className="mt-2 text-sm font-medium">{profile?.summary ? "Auto-filled" : "Needs review"}</p>
+            </div>
+            <div className="rounded-2xl border border-border/70 bg-background/90 px-4 py-3">
+              <p className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Current view</p>
+              <p className="mt-2 text-sm font-medium">{activeLabel}</p>
+            </div>
+          </div>
+
+          <section className="mt-6 flex flex-1 flex-col gap-6 px-1 py-2 lg:px-2 lg:py-4">
+            {activeSection === "profile" && (
+              <ProfileSection key={profile?.updated_at ?? profile?.resume_uploaded_at ?? "profile"} profile={profile} />
+            )}
+            {activeSection === "resume" && <ResumeSection resumes={resumes} />}
+            {activeSection === "jobs" && (
+              <div className="flex flex-1 items-center justify-center rounded-[24px] border border-dashed border-border/70 bg-muted/25 px-6 py-12 text-center">
+                <div className="max-w-xl space-y-3">
+                  <p className="text-sm font-semibold uppercase tracking-[0.26em] text-muted-foreground">
+                    Jobs
+                  </p>
+                  <h2 className="text-2xl font-semibold tracking-tight">This section is intentionally blank for now.</h2>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    We will add the job discovery experience here next.
+                  </p>
+                </div>
+              </div>
+            )}
+            {activeSection === "status" && (
+              <div className="flex flex-1 items-center justify-center rounded-[24px] border border-dashed border-border/70 bg-muted/25 px-6 py-12 text-center">
+                <div className="max-w-xl space-y-3">
+                  <p className="text-sm font-semibold uppercase tracking-[0.26em] text-muted-foreground">
+                    Application Status
+                  </p>
+                  <h2 className="text-2xl font-semibold tracking-tight">No application data yet.</h2>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    This area will later show submissions, follow-ups, and interview progress.
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
         </div>
       </main>
