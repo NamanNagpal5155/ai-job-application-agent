@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { type NextResponse } from "next/server";
 
 function getSupabaseEnv() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -16,7 +17,7 @@ function getSupabaseEnv() {
   return { url, key };
 }
 
-export async function createClient() {
+export async function createClient(response?: NextResponse) {
   const cookieStore = await cookies();
   const { url, key } = getSupabaseEnv();
 
@@ -32,6 +33,16 @@ export async function createClient() {
           );
         } catch {
           // Called from a Server Component; middleware handles session refresh.
+        }
+
+        if (response) {
+          cookiesToSet.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options)
+          );
+
+          Object.entries(_headers).forEach(([key, value]) => {
+            response.headers.set(key, value);
+          });
         }
       },
     },

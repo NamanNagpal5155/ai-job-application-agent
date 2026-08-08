@@ -17,10 +17,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Field, FieldError, FieldGroup } from "@/components/ui/field";
 
+function getSafeRedirectPath(origin: string, redirect: string | null) {
+  if (!redirect) {
+    return "/dashboard";
+  }
+
+  try {
+    const redirectUrl = new URL(redirect, origin);
+
+    return redirectUrl.origin === origin
+      ? `${redirectUrl.pathname}${redirectUrl.search}${redirectUrl.hash}`
+      : "/dashboard";
+  } catch {
+    return "/dashboard";
+  }
+}
+
 export default function SignInPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get("redirect") ?? "/dashboard";
+  const redirect = searchParams.get("redirect");
   const authError = searchParams.get("error");
 
   const [email, setEmail] = useState("");
@@ -40,19 +56,25 @@ export default function SignInPage() {
     setError(null);
     setLoading(true);
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const safeRedirect = getSafeRedirectPath(window.location.origin, redirect);
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
 
-    if (signInError) {
-      setError(signInError.message);
+      if (signInError) {
+        setError(signInError.message);
+        return;
+      }
+
+      router.push(safeRedirect);
+      router.refresh();
+    } catch {
+      setError("Something went wrong while signing in. Please try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    router.push(redirect);
-    router.refresh();
   }
 
   return (
