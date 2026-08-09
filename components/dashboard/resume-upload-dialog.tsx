@@ -15,14 +15,34 @@ import {
 
 type ResumeUploadDialogProps = {
   open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onUploaded?: () => void;
+  preventClose?: boolean;
 };
 
-export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
+export function ResumeUploadDialog({
+  open,
+  onOpenChange,
+  onUploaded,
+  preventClose = false,
+}: ResumeUploadDialogProps) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  function resetForm() {
+    setFile(null);
+    setError(null);
+    setNotice(null);
+  }
+
+  function finishUpload() {
+    resetForm();
+    router.refresh();
+    onUploaded?.();
+  }
 
   async function handleUpload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -55,9 +75,9 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
       if (!response.ok) {
         const aiErrorMessage =
           payload.error === "AI_SERVICE_UNAVAILABLE"
-            ? "Local AI service is unavailable. Please start Ollama and ensure the configured model is installed."
+            ? "The Groq AI service is unavailable. Please check your connection and try again."
             : payload.error === "AI_MODEL_INVALID"
-              ? "The configured Ollama model is not installed. Pull it with `ollama pull <model>` and try again."
+              ? "The configured Groq model is invalid. Check the GROQ_MODEL value and try again."
               : null;
 
         setError(
@@ -71,8 +91,8 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
       if (payload.warning) {
         setNotice(payload.warning);
         window.setTimeout(() => {
-          router.refresh();
-        }, 1400);
+          finishUpload();
+        }, 2600);
         return;
       }
 
@@ -81,12 +101,12 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
           "The resume was uploaded and your profile was updated, but resume history could not be saved because the public.resumes table is missing in Supabase. Create the table from the migration to store uploads too."
         );
         window.setTimeout(() => {
-          router.refresh();
+          finishUpload();
         }, 1800);
         return;
       }
 
-      router.refresh();
+      finishUpload();
     } catch {
       setError("We could not reach the server. Check your connection and try again.");
     } finally {
@@ -95,9 +115,16 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
   }
 
   return (
-    <Dialog open={open}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (preventClose && next === false) return;
+        if (!next) resetForm();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
-        showCloseButton={false}
+        showCloseButton={!preventClose}
         className="w-[min(96vw,72rem)] max-w-none overflow-hidden rounded-[32px] border-border/70 bg-background p-0 shadow-[0_24px_80px_-40px_rgba(15,23,42,0.55)] sm:max-w-none"
       >
         <div className="grid min-h-136 gap-0 lg:grid-cols-[1.08fr_0.92fr]">
@@ -110,7 +137,7 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
                 Upload your resume once and let the dashboard do the rest.
               </h2>
               <p className="mt-3 max-w-sm text-sm leading-6 text-white/70">
-                We will parse your resume with your local Ollama model, save it to Supabase Storage, and auto-fill your profile data. No data leaves your machine.
+                We will parse your resume with the Groq AI API, save it to Supabase Storage, and auto-fill your profile data.
               </p>
             </div>
 

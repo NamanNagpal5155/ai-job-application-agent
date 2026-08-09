@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDistanceToNow, format } from "date-fns";
-import { RefreshCw, ExternalLink, Loader2, Inbox, AlertTriangle, Briefcase, Sparkles, Rocket } from "lucide-react";
+import { RefreshCw, ExternalLink, Loader2, Inbox, AlertTriangle, Briefcase, Sparkles, Rocket, Camera } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +12,7 @@ import { PLATFORM_BY_ID } from "@/lib/jobs";
 import type { JobApplication } from "@/components/dashboard/jobs/types";
 import { appliedStatusMeta } from "@/components/dashboard/jobs/job-card";
 import { MissingFieldsDialog } from "@/components/dashboard/jobs/missing-fields-dialog";
+import { AnalyticsSection } from "@/components/dashboard/jobs/analytics-section";
 
 const ACTIVE_STATUSES = new Set([
   "queued",
@@ -29,6 +30,9 @@ export function ApplicationsSection() {
   const [missingFor, setMissingFor] = useState<JobApplication | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [statsSignal, setStatsSignal] = useState(0);
+  const [screenshotUrls, setScreenshotUrls] = useState<Record<string, string>>({});
+  const [screenshotLoading, setScreenshotLoading] = useState<Record<string, boolean>>({});
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -109,7 +113,26 @@ export function ApplicationsSection() {
   async function handleRefresh() {
     setRefreshing(true);
     await loadApplications(true);
+    setStatsSignal((value) => value + 1);
     setRefreshing(false);
+  }
+
+  async function handleShowScreenshot(application: JobApplication) {
+    setScreenshotLoading((prev) => ({ ...prev, [application.id]: true }));
+
+    try {
+      const response = await fetch(`/api/applications/${application.id}/screenshot`);
+      if (!response.ok) return;
+
+      const payload = (await response.json()) as { url?: string };
+      if (payload.url) {
+        setScreenshotUrls((prev) => ({ ...prev, [application.id]: payload.url as string }));
+      }
+    } catch {
+      // Ignore transient failures; the button remains available to retry.
+    } finally {
+      setScreenshotLoading((prev) => ({ ...prev, [application.id]: false }));
+    }
   }
 
   const submitted = applications.filter((application) => application.status === "submitted").length;
@@ -147,6 +170,8 @@ export function ApplicationsSection() {
           {failed} failed
         </Badge>
       </div>
+
+      <AnalyticsSection refreshSignal={statsSignal} />
 
       {error && (
         <p className="rounded-xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
@@ -248,6 +273,40 @@ export function ApplicationsSection() {
                     <div className="flex items-start gap-2 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2.5 text-xs text-destructive">
                       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
                       <span>{application.error_message}</span>
+                    </div>
+                  )}
+
+                  {application.status === "failed" && application.failure_screenshot_path && (
+                    <div className="space-y-2">
+                      {screenshotUrls[application.id] ? (
+                        <a
+                          href={screenshotUrls[application.id]}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block"
+                        >
+                          <img
+                            src={screenshotUrls[application.id]}
+                            alt="Failure screenshot"
+                            className="max-h-64 w-full rounded-xl border border-border/70 object-contain"
+                          />
+                        </a>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleShowScreenshot(application)}
+                          disabled={screenshotLoading[application.id]}
+                        >
+                          {screenshotLoading[application.id] ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Camera className="size-3.5" />
+                          )}
+                          View failure screenshot
+                        </Button>
+                      )}
                     </div>
                   )}
 

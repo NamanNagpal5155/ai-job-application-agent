@@ -22,6 +22,8 @@ export type JobApplication = {
   missing_fields: MissingField[];
   error_message: string | null;
   error_details: unknown;
+  failure_screenshot_path: string | null;
+  cover_letter: string | null;
   attempts: number;
   submitted_at: string | null;
   confirmed_at: string | null;

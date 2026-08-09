@@ -1,16 +1,23 @@
-const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434";
-const DEFAULT_OLLAMA_MODEL = "qwen2.5:7b";
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_MAX_APPLICATIONS_PER_HOUR = 10;
 
 function readEnv(name: string): string | undefined {
   return process.env[name]?.trim() || undefined;
 }
 
-export function getOllamaBaseUrl() {
-  return readEnv("OLLAMA_BASE_URL") ?? DEFAULT_OLLAMA_BASE_URL;
+export function getMaxApplicationsPerHour() {
+  const parsed = Number(readEnv("MAX_APPLICATIONS_PER_HOUR"));
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : DEFAULT_MAX_APPLICATIONS_PER_HOUR;
 }
 
-export function getOllamaModel() {
-  return readEnv("OLLAMA_MODEL") ?? DEFAULT_OLLAMA_MODEL;
+export function getGroqApiKey(): string | null {
+  return readEnv("GROQ_API_KEY") ?? null;
+}
+
+export function getGroqModel() {
+  return readEnv("GROQ_MODEL") ?? DEFAULT_GROQ_MODEL;
 }
 
 export function getBrowserHeadless() {
@@ -50,5 +57,3 @@ export function getSupabaseServiceRoleKey(): string | null {
 export function getPublicAppUrl() {
   return readEnv("NEXT_PUBLIC_APP_URL") ?? "http://localhost:3000";
 }
-
-export const OLLAMA_MODEL_FALLBACKS = ["qwen2.5:7b", "llama3.2:3b", "llama3.1:8b"] as const;
