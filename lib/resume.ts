@@ -53,6 +53,10 @@ export type DashboardProfile = {
   projects: unknown;
   certifications: unknown;
   links: unknown;
+  preferred_location: string | null;
+  preferred_role: string | null;
+  preferred_job_type: string | null;
+  tech_stack: unknown;
   resume_uploaded_at: string | null;
   resume_file_name: string | null;
   resume_file_path: string | null;
@@ -240,6 +244,10 @@ export function profileToFormValues(profile: DashboardProfile | null) {
     projects: formatProjectEntries(profile?.projects),
     certifications: formatStringList(profile?.certifications),
     links: formatStringList(profile?.links),
+    preferredLocation: cleanText(profile?.preferred_location),
+    preferredRole: cleanText(profile?.preferred_role),
+    preferredJobType: cleanText(profile?.preferred_job_type),
+    techStack: formatStringList(profile?.tech_stack),
   };
 }
 

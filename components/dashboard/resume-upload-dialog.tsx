@@ -36,51 +36,62 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
     setNotice(null);
     setIsUploading(true);
 
-    const formData = new FormData();
-    formData.append("resume", file);
+    try {
+      const formData = new FormData();
+      formData.append("resume", file);
 
-    const response = await fetch("/api/resume/upload", {
-      method: "POST",
-      body: formData,
-    });
+      const response = await fetch("/api/resume/upload", {
+        method: "POST",
+        body: formData,
+      });
 
-    const payload = (await response.json().catch(() => ({}))) as {
-      error?: string;
-      message?: string;
-      warning?: string;
-    };
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        message?: string;
+        warning?: string;
+        missingResumesTable?: boolean;
+      };
 
-    if (!response.ok) {
-      const geminiErrorMessage =
-        payload.error === "GEMINI_API_KEY_MISSING"
-          ? "Gemini is not configured yet. Add GEMINI_API_KEY to .env.local and restart the dev server."
-          : payload.error === "GEMINI_AUTH_FAILED"
-            ? "Gemini rejected the API key. Check that the key is valid and enabled for the selected project."
-            : payload.error === "GEMINI_QUOTA_EXCEEDED"
-              ? "Gemini quota or rate limit has been reached. Wait for the quota to reset or check billing for the project."
-              : payload.error === "GEMINI_MODEL_INVALID"
-                ? "The selected Gemini model is not available. Set GEMINI_MODEL to a valid model or remove it to use the default."
-                : null;
+      if (!response.ok) {
+        const aiErrorMessage =
+          payload.error === "AI_SERVICE_UNAVAILABLE"
+            ? "Local AI service is unavailable. Please start Ollama and ensure the configured model is installed."
+            : payload.error === "AI_MODEL_INVALID"
+              ? "The configured Ollama model is not installed. Pull it with `ollama pull <model>` and try again."
+              : null;
 
-      setError(
-        payload.error === "STORAGE_BUCKET_MISSING"
-          ? "Resume storage is not set up yet. Please create the resumes bucket in Supabase Storage and try again."
-          : geminiErrorMessage ?? payload.message ?? payload.error ?? "We could not upload the resume."
-      );
+        setError(
+          payload.error === "STORAGE_BUCKET_MISSING"
+            ? payload.message ?? "Resume storage is not set up yet. Please create the resumes bucket in Supabase Storage and try again."
+            : aiErrorMessage ?? payload.message ?? payload.error ?? "We could not upload the resume."
+        );
+        return;
+      }
+
+      if (payload.warning) {
+        setNotice(payload.warning);
+        window.setTimeout(() => {
+          router.refresh();
+        }, 1400);
+        return;
+      }
+
+      if (payload.missingResumesTable) {
+        setNotice(
+          "The resume was uploaded and your profile was updated, but resume history could not be saved because the public.resumes table is missing in Supabase. Create the table from the migration to store uploads too."
+        );
+        window.setTimeout(() => {
+          router.refresh();
+        }, 1800);
+        return;
+      }
+
+      router.refresh();
+    } catch {
+      setError("We could not reach the server. Check your connection and try again.");
+    } finally {
       setIsUploading(false);
-      return;
     }
-
-    if (payload.warning) {
-      setNotice(payload.warning);
-      setIsUploading(false);
-      window.setTimeout(() => {
-        router.refresh();
-      }, 1400);
-      return;
-    }
-
-    router.refresh();
   }
 
   return (
@@ -99,7 +110,7 @@ export function ResumeUploadDialog({ open }: ResumeUploadDialogProps) {
                 Upload your resume once and let the dashboard do the rest.
               </h2>
               <p className="mt-3 max-w-sm text-sm leading-6 text-white/70">
-                We will parse your resume with Gemini, save it to Supabase Storage, and auto-fill your profile data.
+                We will parse your resume with your local Ollama model, save it to Supabase Storage, and auto-fill your profile data. No data leaves your machine.
               </p>
             </div>
 
