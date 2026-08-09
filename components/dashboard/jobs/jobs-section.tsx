@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
-import { RefreshCw, Search, Loader2, Inbox, AlertTriangle, Globe, Activity } from "lucide-react";
+import { RefreshCw, Search, Loader2, Inbox, AlertTriangle, Globe, Activity, Filter, Rocket, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +13,7 @@ import type { DashboardProfile } from "@/lib/resume";
 import { JobCard, appliedStatusMeta } from "@/components/dashboard/jobs/job-card";
 import type { JobApplication } from "@/components/dashboard/jobs/types";
 import { ProfileCompletenessCard } from "@/components/dashboard/profile-completeness-card";
+import { isSupportedAtsUrl } from "@/lib/automation/ats";
 
 type JobsSectionProps = {
   name: string | null;
@@ -39,6 +40,7 @@ export function JobsSection({ name, profile }: JobsSectionProps) {
   const [fetchError, setFetchError] = useState<{ code: string; message: string } | null>(null);
   const [fromCache, setFromCache] = useState(true);
   const [applications, setApplications] = useState<JobApplication[]>([]);
+  const [applyFilter, setApplyFilter] = useState<"all" | "auto" | "manual">("all");
 
   const loadJobs = useCallback(async (platformIds: string[], refresh = false) => {
     if (platformIds.length === 0) {
@@ -131,6 +133,18 @@ export function JobsSection({ name, profile }: JobsSectionProps) {
       return { application, statusMeta };
     });
 
+  const autoCount = jobs.filter(
+    (job) => job.ats_supported ?? (job.job_url ? isSupportedAtsUrl(job.job_url) : false)
+  ).length;
+  const manualCount = jobs.length - autoCount;
+
+  const filteredJobs = jobs.filter((job) => {
+    const isAuto = job.ats_supported ?? (job.job_url ? isSupportedAtsUrl(job.job_url) : false);
+    if (applyFilter === "auto") return isAuto;
+    if (applyFilter === "manual") return !isAuto;
+    return true;
+  });
+
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <div className="min-w-0 space-y-6">
@@ -216,6 +230,87 @@ export function JobsSection({ name, profile }: JobsSectionProps) {
           </div>
         )}
 
+        {!loading && jobs.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-4 py-2.5 shadow-2xs">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Filter className="size-3.5 text-primary" />
+              <span>Filter Mode:</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setApplyFilter("all")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                  applyFilter === "all"
+                    ? "bg-primary text-primary-foreground shadow-2xs"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+              >
+                <span>All</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums font-semibold",
+                    applyFilter === "all"
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-muted text-muted-foreground"
+                  )}
+                >
+                  {jobs.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setApplyFilter("auto")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                  applyFilter === "auto"
+                    ? "bg-emerald-600 text-white dark:bg-emerald-500 shadow-2xs"
+                    : "text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-400"
+                )}
+              >
+                <Rocket className="size-3" />
+                <span>Auto Apply</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums font-semibold",
+                    applyFilter === "auto"
+                      ? "bg-white/20 text-white"
+                      : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                  )}
+                >
+                  {autoCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setApplyFilter("manual")}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+                  applyFilter === "manual"
+                    ? "bg-amber-600 text-white dark:bg-amber-500 shadow-2xs"
+                    : "text-muted-foreground hover:bg-amber-500/10 hover:text-amber-700 dark:hover:text-amber-400"
+                )}
+              >
+                <ExternalLink className="size-3" />
+                <span>Manual Apply</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] tabular-nums font-semibold",
+                    applyFilter === "manual"
+                      ? "bg-white/20 text-white"
+                      : "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                  )}
+                >
+                  {manualCount}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="space-y-3">
           {loading ? (
             Array.from({ length: 4 }).map((_, index) => (
@@ -254,8 +349,19 @@ export function JobsSection({ name, profile }: JobsSectionProps) {
                 Search again
               </Button>
             </div>
+          ) : filteredJobs.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 rounded-[24px] border border-dashed border-border/70 bg-muted/25 px-6 py-12 text-center">
+              <Inbox className="size-8 text-muted-foreground" />
+              <p className="text-sm font-semibold">No {applyFilter === "auto" ? "Auto Apply Supported" : "Manual Apply"} jobs</p>
+              <p className="max-w-sm text-xs leading-5 text-muted-foreground">
+                None of the fetched jobs match the &quot;{applyFilter === "auto" ? "Auto Apply Supported" : "Manual Apply"}&quot; filter.
+              </p>
+              <Button type="button" variant="outline" onClick={() => setApplyFilter("all")}>
+                Show all jobs
+              </Button>
+            </div>
           ) : (
-            jobs.map((job) => (
+            filteredJobs.map((job) => (
               <JobCard key={job.id} job={job} onSavedChange={handleJobChange} />
             ))
           )}

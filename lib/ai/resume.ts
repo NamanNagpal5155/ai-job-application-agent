@@ -79,7 +79,7 @@ const RESUME_PROMPT = [
   "---RESUME---",
 ].join(" ");
 
-export async function parseResumeWithOllama(params: {
+export async function parseResumeWithGroq(params: {
   buffer: Buffer;
   mimeType: string;
   fileName: string;
@@ -92,6 +92,6 @@ export async function parseResumeWithOllama(params: {
   try {
     return normalizeGeminiResume(raw);
   } catch {
-    throw new ResumeParsingError("The local AI returned a resume summary we could not parse.");
+    throw new ResumeParsingError("The AI returned a resume summary we could not parse.");
   }
 }

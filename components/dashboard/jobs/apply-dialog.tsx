@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Rocket, Loader2, CheckCircle2, XCircle, AlertTriangle, ChevronRight, ShieldCheck } from "lucide-react";
+import { ExternalLink, Rocket, Loader2, CheckCircle2, XCircle, AlertTriangle, ChevronRight, ShieldCheck, PenLine, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,6 +34,21 @@ const STEP_ORDER = [
   { status: "submitted", label: "Application submitted" },
 ] as const;
 
+const WORKER_STATUS_THRESHOLDS: Partial<Record<string, number>> = {
+  queued: 30_000,
+  detecting_fields: 60_000,
+  in_progress: 180_000,
+};
+
+function isWorkerStuck(application: JobApplication | null): boolean {
+  if (!application) return false;
+  const threshold = WORKER_STATUS_THRESHOLDS[application.status];
+  if (!threshold) return false;
+  const updated = application.updated_at ? new Date(application.updated_at).getTime() : NaN;
+  if (!Number.isFinite(updated)) return false;
+  return Date.now() - updated > threshold;
+}
+
 export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialogProps) {
   const [step, setStep] = useState<"choose" | "applying" | "status">("choose");
   const [applyError, setApplyError] = useState<string | null>(null);
@@ -43,9 +58,13 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
   const [timedOut, setTimedOut] = useState(false);
   const [consented, setConsented] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [coverLetter, setCoverLetter] = useState<string | null>(null);
+  const [coverLetterLoading, setCoverLetterLoading] = useState(false);
+  const [coverLetterError, setCoverLetterError] = useState<string | null>(null);
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollCountRef = useRef(0);
+  const applicationRef = useRef<JobApplication | null>(null);
 
   function clearPolling() {
     if (pollRef.current) {
@@ -66,6 +85,9 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
         setTimedOut(false);
         setMissingOpen(false);
         setConsented(false);
+        setCoverLetter(null);
+        setCoverLetterError(null);
+        applicationRef.current = null;
       }, 200);
     }
     return clearPolling;
@@ -83,6 +105,10 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
     try {
       const response = await fetch(`/api/jobs/${job.id}/apply`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          coverLetter: coverLetter ?? undefined,
+        }),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
@@ -99,6 +125,7 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
       }
 
       setApplication(payload.application ?? null);
+      applicationRef.current = payload.application ?? null;
       setStep("status");
       startPolling();
     } catch {
@@ -132,6 +159,63 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
     }
   }
 
+  async function handleRetry() {
+    if (!application) return;
+    setConfirming(true);
+    setFailed(null);
+    setApplyError(null);
+
+    try {
+      const response = await fetch(`/api/applications/${application.id}/retry`, {
+        method: "POST",
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+
+      if (!response.ok) {
+        setApplyError(payload.error ?? "We could not retry the application.");
+        return;
+      }
+
+      setConsented(false);
+      setTimedOut(false);
+      startPolling();
+    } catch {
+      setApplyError("We could not reach the server. Check your connection and try again.");
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  async function handleGenerateCoverLetter() {
+    setCoverLetterLoading(true);
+    setCoverLetterError(null);
+
+    try {
+      const response = await fetch("/api/cover-letter/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobId: job.id }),
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as {
+        coverLetter?: string;
+        message?: string;
+      };
+
+      if (!response.ok) {
+        setCoverLetterError(payload.message ?? "We could not generate a cover letter.");
+        return;
+      }
+
+      setCoverLetter(payload.coverLetter ?? null);
+    } catch {
+      setCoverLetterError("We could not reach the server. Check your connection and try again.");
+    } finally {
+      setCoverLetterLoading(false);
+    }
+  }
+
   function startPolling() {
     clearPolling();
     pollCountRef.current = 0;
@@ -151,12 +235,16 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
 
         const payload = (await response.json()) as { applications?: JobApplication[] };
         const latest = (payload.applications ?? []).find(
-          (item) => item.id === application?.id
+          (item) => item.id === applicationRef.current?.id
         );
 
         if (!latest) return;
 
-        setApplication((current) => ({ ...(current ?? latest), ...latest }));
+        setApplication((current) => {
+          const next = { ...(current ?? latest), ...latest };
+          applicationRef.current = next;
+          return next;
+        });
 
         if (latest.job) {
           onJobChange?.(latest.job);
@@ -178,6 +266,7 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
 
   const currentStatus = application?.status;
   const currentIndex = STEP_ORDER.findIndex((stepItem) => stepItem.status === currentStatus);
+  const workerStuck = step === "status" && isWorkerStuck(application);
 
   return (
     <>
@@ -212,10 +301,24 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
                 <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
               </a>
 
+              {job.ats_supported === false && (
+                <div className="flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                  <div className="space-y-1">
+                    <p className="font-medium">This job can&apos;t be auto-applied</p>
+                    <p className="leading-5">
+                      The application page isn&apos;t hosted on a supported system (Lever, Greenhouse,
+                      Ashby, Workday, BambooHR, Workable, SmartRecruiters, Recruitee, Teamtailor).
+                      Open the job posting and apply manually.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleAutoApply}
-                disabled={!consented}
+                disabled={!consented || job.ats_supported === false}
                 className="group flex w-full items-center justify-between rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <div className="flex items-center gap-3">
@@ -225,7 +328,9 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
                   <div>
                     <p className="text-sm font-medium">Apply automatically with AI</p>
                     <p className="text-xs text-muted-foreground">
-                      The agent detects fields, fills them from your profile, and pauses for your final confirmation before submitting.
+                      {job.ats_supported === false
+                        ? "Not available for this job. Open the posting and apply manually."
+                        : "The agent detects fields, fills them from your profile, and pauses for your final confirmation before submitting."}
                     </p>
                   </div>
                 </div>
@@ -243,6 +348,56 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
                   I understand the agent will fill this application on my behalf and will pause for my explicit confirmation before the final submission.
                 </span>
               </label>
+
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                    <PenLine className="size-3.5 text-primary" />
+                    Cover letter (optional)
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleGenerateCoverLetter}
+                    disabled={coverLetterLoading}
+                  >
+                    {coverLetterLoading ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : coverLetter ? (
+                      <FileText className="size-3.5" />
+                    ) : (
+                      <PenLine className="size-3.5" />
+                    )}
+                    {coverLetterLoading
+                      ? "Generating…"
+                      : coverLetter
+                        ? "Regenerate"
+                        : "Generate with AI"}
+                  </Button>
+                </div>
+
+                {coverLetterError && (
+                  <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-500/20 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-400">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                    {coverLetterError}
+                  </p>
+                )}
+
+                {coverLetter ? (
+                  <textarea
+                    readOnly
+                    value={coverLetter}
+                    rows={8}
+                    className="mt-3 w-full resize-y rounded-lg border border-border/70 bg-background/80 px-3 py-2 text-xs leading-5 text-muted-foreground focus:outline-none"
+                  />
+                ) : (
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    Draft a short, tailored letter from your profile and this job posting. It will be attached
+                    alongside your resume when the agent fills the form.
+                  </p>
+                )}
+              </div>
 
               {applyError && (
                 <div className="flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-400">
@@ -316,10 +471,41 @@ export function ApplyDialog({ open, onOpenChange, job, onJobChange }: ApplyDialo
                 </div>
               )}
 
+              {failed && (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    onClick={handleRetry}
+                    disabled={confirming}
+                    className="mr-2"
+                  >
+                    {confirming ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Rocket className="size-4" />
+                    )}
+                    {confirming ? "Retrying…" : "Try again"}
+                  </Button>
+                </div>
+              )}
+
               {timedOut && !failed && currentStatus !== "submitted" && (
                 <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-400">
                   The agent is still working. You can close this window and track progress in the Application Status section.
                 </p>
+              )}
+
+              {workerStuck && !failed && (
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-400">
+                  <p className="font-medium">The automation worker isn&apos;t running.</p>
+                  <p className="mt-1 leading-5">
+                    This application is stuck in{" "}
+                    <span className="font-medium">{application?.status}</span> because nothing is
+                    processing the queue. Start the worker in a separate terminal with{" "}
+                    <code className="rounded bg-muted px-1 py-0.5">npm run worker</code> — it will
+                    be picked up automatically.
+                  </p>
+                </div>
               )}
 
               {application?.browserbase_session_url && (

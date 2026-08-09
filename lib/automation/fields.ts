@@ -38,6 +38,12 @@ export function normalizeLabel(value: string) {
     .trim();
 }
 
+export function matchesCoverLetterField(label: string) {
+  return /cover letter|coverletter|letter of interest|statement of interest|why (do you want|should we|are you interested|join|work)|tell us why/i.test(
+    label
+  );
+}
+
 const DEFAULT_ANSWERS: Record<string, string> = {
   sponsorship: "No",
   "require sponsorship": "No",

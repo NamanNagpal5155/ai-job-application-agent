@@ -117,6 +117,56 @@
   --sidebar-ring: oklch(0.69 0.16 264);
 }
 
+@theme {
+  --animate-landing-up: landing-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-landing-pop: landing-pop 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-landing-fade: landing-fade 0.8s ease-out both;
+  --animate-landing-dot: landing-dot 2.4s ease-in-out infinite;
+
+  @keyframes landing-up {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes landing-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.98) translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  @keyframes landing-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes landing-dot {
+    0%,
+    100% {
+      opacity: 1;
+      box-shadow: 0 0 0 0 color-mix(in oklch, var(--color-primary) 35%, transparent);
+    }
+    50% {
+      opacity: 0.65;
+      box-shadow: 0 0 0 5px color-mix(in oklch, var(--color-primary) 0%, transparent);
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -126,5 +176,15 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
   }
 }

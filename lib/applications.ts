@@ -15,6 +15,7 @@ type ApplicationRow = {
   id: string;
   job_id: string;
   user_id: string;
+  job_url: string | null;
   status: ApplicationStatus;
   platform: string | null;
   browserbase_session_id: string | null;
@@ -24,6 +25,8 @@ type ApplicationRow = {
   answered_fields: unknown;
   error_message: string | null;
   error_details: unknown;
+  failure_screenshot_path: string | null;
+  cover_letter: string | null;
   attempts: number;
   submitted_at: string | null;
   confirmed_at: string | null;
@@ -53,6 +56,7 @@ export async function updateApplicationStatus(
     missing_fields: unknown;
     error_message: string;
     error_details: unknown;
+    failure_screenshot_path: string;
     attempts: number;
     submitted_at: string;
     confirmed_at: string;

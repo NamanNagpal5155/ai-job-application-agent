@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { ResumeUploadDialog } from "@/components/dashboard/resume-upload-dialog";
 import { ProfileSection } from "@/components/dashboard/profile-section";
@@ -19,8 +21,11 @@ import {
   CreditCard,
   Settings,
   CheckCircle2,
+  LogOut,
+  Loader2,
 } from "lucide-react";
 import { DashboardProfile, DashboardResume } from "@/lib/resume";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type DashboardShellProps = {
   name: string | null;
@@ -28,6 +33,8 @@ type DashboardShellProps = {
   profile: DashboardProfile | null;
   resumes: DashboardResume[];
   needsOnboarding: boolean;
+  initialSection?: string;
+  initialNotice?: string | null;
   subscription?: {
     plan: string;
     plan_name: string;
@@ -55,32 +62,22 @@ export default function DashboardShell({
   profile,
   resumes,
   needsOnboarding,
+  initialSection,
+  initialNotice,
   subscription,
 }: DashboardShellProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [activeSection, setActiveSection] = useState<SectionId>(() => {
-    if (typeof window === "undefined") return "jobs";
-
-    const section = new URLSearchParams(window.location.search).get("section");
-    if (section && (navItems as ReadonlyArray<{ id: string }>).some((item) => item.id === section)) {
-      return section as SectionId;
-    }
-
-    return "jobs";
-  });
-  const [notice] = useState<string | null>(() => {
-    if (typeof window === "undefined") return null;
-
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("checkout") === "success") {
-      return "Your subscription is active. Enjoy your AI applies!";
-    }
-    if (params.get("checkout") === "cancelled") {
-      return "Checkout was cancelled. No changes were made.";
-    }
-
-    return null;
-  });
+  const [signingOut, setSigningOut] = useState(false);
+  const [resumeDialogOpen, setResumeDialogOpen] = useState(needsOnboarding);
+  const router = useRouter();
+  const supabase = createClient();
+  const [activeSection, setActiveSection] = useState<SectionId>(() =>
+    initialSection &&
+    (navItems as ReadonlyArray<{ id: string }>).some((item) => item.id === initialSection)
+      ? (initialSection as SectionId)
+      : "jobs"
+  );
+  const [notice] = useState<string | null>(initialNotice ?? null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -94,13 +91,38 @@ export default function DashboardShell({
   }, []);
 
   const displayName = name ?? email?.split("@")[0] ?? "there";
+  const initials = displayName
+    .split(/\s+/)
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
   const activeLabel = navItems.find((item) => item.id === activeSection)?.label ?? "Dashboard";
   const resumeCount = resumes.length;
   const planName = subscription?.plan_name ?? "Free";
 
+  async function handleSignOut() {
+    setSigningOut(true);
+    try {
+      await supabase.auth.signOut();
+      router.push("/sign-in");
+      router.refresh();
+    } catch {
+      setSigningOut(false);
+    }
+  }
+
   return (
     <div className="relative flex min-h-screen bg-[radial-gradient(circle_at_top_left,rgba(99,102,241,0.18),transparent_38%),linear-gradient(135deg,rgba(248,250,252,0.98),rgba(240,244,255,1))] text-foreground">
-      <ResumeUploadDialog open={needsOnboarding} />
+      <ResumeUploadDialog
+        open={resumeDialogOpen}
+        onOpenChange={setResumeDialogOpen}
+        preventClose={needsOnboarding}
+        onUploaded={() => {
+          setResumeDialogOpen(false);
+          setActiveSection("profile");
+        }}
+      />
 
       <aside
         className={cn(
@@ -212,6 +234,32 @@ export default function DashboardShell({
                   </span>
                   <span aria-hidden="true">›</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  className="mt-1 flex w-full items-center justify-between rounded-xl px-2 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-60"
+                >
+                  <span className="flex items-center gap-2">
+                    {signingOut ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <LogOut className="size-4" />
+                    )}
+                    {signingOut ? "Signing out…" : "Sign out"}
+                  </span>
+                </button>
+
+                <div className="mt-2 flex items-center gap-3 border-t border-border/70 pt-3">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{displayName}</p>
+                    {email && <p className="truncate text-xs text-muted-foreground">{email}</p>}
+                  </div>
+                </div>
               </>
             ) : (
               <div className="flex flex-col items-center gap-3">
@@ -226,6 +274,19 @@ export default function DashboardShell({
                 >
                   <CreditCard className="size-4" />
                 </button>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  className="rounded-xl bg-background/80 p-2 text-muted-foreground"
+                  aria-label="Sign out"
+                >
+                  {signingOut ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <LogOut className="size-4" />
+                  )}
+                </button>
               </div>
             )}
           </div>
@@ -239,8 +300,11 @@ export default function DashboardShell({
               <p className="text-sm font-medium text-muted-foreground">Welcome back</p>
               <h1 className="text-2xl font-semibold tracking-tight">{displayName}</h1>
             </div>
-            <div className="rounded-full border border-border/70 bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
-              {email ?? "Signed in securely"}
+            <div className="flex items-center gap-3">
+              <div className="rounded-full border border-border/70 bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
+                {email ?? "Signed in securely"}
+              </div>
+              <ThemeToggle />
             </div>
           </header>
 
@@ -268,9 +332,18 @@ export default function DashboardShell({
 
           <section className="mt-6 flex flex-1 flex-col gap-6 px-1 py-2 lg:px-2 lg:py-4">
             {activeSection === "profile" && (
-              <ProfileSection key={profile?.updated_at ?? profile?.resume_uploaded_at ?? "profile"} profile={profile} />
+              <ProfileSection
+                key={profile?.updated_at ?? profile?.resume_uploaded_at ?? "profile"}
+                profile={profile}
+                onUploadResume={() => setResumeDialogOpen(true)}
+              />
             )}
-            {activeSection === "resume" && <ResumeSection resumes={resumes} />}
+            {activeSection === "resume" && (
+              <ResumeSection
+                resumes={resumes}
+                onUploadResume={() => setResumeDialogOpen(true)}
+              />
+            )}
             {activeSection === "jobs" && <JobsSection name={displayName} profile={profile} />}
             {activeSection === "saved" && <SavedJobsSection />}
             {activeSection === "status" && <ApplicationsSection />}

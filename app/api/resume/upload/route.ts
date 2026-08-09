@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { isOllamaUnavailableError } from "@/lib/ai";
-import { parseResumeWithOllama } from "@/lib/ai/resume";
+import { isGroqUnavailableError } from "@/lib/ai";
+import { parseResumeWithGroq } from "@/lib/ai/resume";
 import type { ParsedResume } from "@/lib/resume";
 
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
@@ -16,30 +16,28 @@ function sanitizeFileName(fileName: string) {
 }
 
 type AiFailure = {
-  code: "AI_SERVICE_UNAVAILABLE" | "AI_AUTH_FAILED" | "AI_MODEL_INVALID";
+  code: "AI_SERVICE_UNAVAILABLE" | "AI_AUTH_FAILED" | "AI_RATE_LIMITED" | "AI_MODEL_INVALID";
   message: string;
   status: number;
 };
 
+const AI_WARNINGS: Record<AiFailure["code"], string> = {
+  AI_SERVICE_UNAVAILABLE:
+    "The Groq API is unavailable, so the resume could not be parsed automatically. The file was uploaded and your basic profile was saved. Try again later.",
+  AI_AUTH_FAILED:
+    "GROQ_API_KEY is missing or invalid, so the resume could not be parsed automatically. The file was uploaded and your basic profile was saved. Add a valid GROQ_API_KEY to your environment and upload the resume again to auto-fill your profile.",
+  AI_RATE_LIMITED:
+    "The Groq rate limit was reached, so the resume could not be parsed automatically. The file was uploaded and your basic profile was saved. Wait a moment, then upload the resume again to auto-fill your profile.",
+  AI_MODEL_INVALID:
+    "The configured Groq model is invalid, so the resume could not be parsed automatically. The file was uploaded and your basic profile was saved. Check the GROQ_MODEL value and upload the resume again to auto-fill your profile.",
+};
+
 function classifyAiFailure(error: unknown): AiFailure | null {
-  if (isOllamaUnavailableError(error)) {
+  if (isGroqUnavailableError(error)) {
     return {
-      code: error.code as "AI_SERVICE_UNAVAILABLE",
+      code: error.code as AiFailure["code"],
       message: error.message,
       status: error.status,
-    };
-  }
-
-  const message = (error as { message?: string })?.message?.toLowerCase() ?? "";
-
-  if (
-    message.includes("model") &&
-    (message.includes("not found") || message.includes("does not support"))
-  ) {
-    return {
-      code: "AI_MODEL_INVALID",
-      message: "The configured Ollama model is not installed. Pull it with `ollama pull <model>`.",
-      status: 400,
     };
   }
 
@@ -226,7 +224,7 @@ export async function POST(request: Request) {
   let parseWarning: string | null = null;
 
   try {
-    parsedResume = await parseResumeWithOllama({
+    parsedResume = await parseResumeWithGroq({
       buffer,
       mimeType: file.type,
       fileName: file.name,
@@ -235,17 +233,13 @@ export async function POST(request: Request) {
     const aiFailure = classifyAiFailure(error);
 
     if (aiFailure) {
-      await bucket.remove([storagePath]).catch(() => undefined);
-      return NextResponse.json(
-        { error: aiFailure.code, message: aiFailure.message },
-        { status: aiFailure.status }
-      );
+      parseWarning = AI_WARNINGS[aiFailure.code];
+    } else {
+      parseWarning =
+        error instanceof Error
+          ? error.message
+          : "We could not parse the resume automatically, but the file was still uploaded.";
     }
-
-    parseWarning =
-      error instanceof Error
-        ? error.message
-        : "We could not parse the resume automatically, but the file was still uploaded.";
   }
 
   try {

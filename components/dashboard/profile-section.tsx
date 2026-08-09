@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { User, FileText, Briefcase, Target, Save, Loader2 } from "lucide-react";
+import { User, FileText, Briefcase, Target, Save, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldGroup, FieldError } from "@/components/ui/field";
@@ -15,11 +15,12 @@ import { ProfileCompletenessCard } from "@/components/dashboard/profile-complete
 
 type ProfileSectionProps = {
   profile: DashboardProfile | null;
+  onUploadResume: () => void;
 };
 
 const JOB_TYPES = ["", "Full-time", "Part-time", "Contract", "Internship", "Remote"];
 
-export function ProfileSection({ profile }: ProfileSectionProps) {
+export function ProfileSection({ profile, onUploadResume }: ProfileSectionProps) {
   const [values, setValues] = useState(() => profileToFormValues(profile));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +66,16 @@ export function ProfileSection({ profile }: ProfileSectionProps) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem]">
       <form className="min-w-0 space-y-6" onSubmit={handleSave}>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/30 px-4 py-3">
+          <p className="text-xs text-muted-foreground">
+            Fields are populated automatically from your resume. Upload a new resume anytime to re-parse and refresh this section.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={onUploadResume}>
+            <Upload className="size-3.5" />
+            Upload resume to auto-fill
+          </Button>
+        </div>
+
         <Tabs defaultValue="basics">
           <TabsList className="flex w-full sm:w-fit">
             <TabsTrigger value="basics">

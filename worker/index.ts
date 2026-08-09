@@ -58,6 +58,7 @@ function sleep(ms: number) {
 
 type QueueRow = {
   id: string;
+  job_id: string;
   user_id: string;
   status: string;
   confirmed_at: string | null;
@@ -74,14 +75,36 @@ async function markFailed(
 ) {
   const message = error instanceof Error ? error.message : "Job application automation failed.";
 
-  await updateApplicationStatus(client, applicationId, userId, {
+  const patch: Parameters<typeof updateApplicationStatus>[3] = {
     status: "failed",
     error_message: message,
     error_details: {
       message,
       stack: error instanceof Error ? error.stack : undefined,
     },
-  });
+  };
+
+  const screenshot = (error as { screenshot?: Buffer }).screenshot;
+  if (screenshot) {
+    const storagePath = `${userId}/${applicationId}-${Date.now()}.png`;
+    const { error: uploadError } = await client.storage
+      .from("failure-screenshots")
+      .upload(storagePath, screenshot, {
+        contentType: "image/png",
+        upsert: false,
+      });
+
+    if (uploadError) {
+      console.error(
+        `[worker] Could not upload failure screenshot for ${applicationId}:`,
+        uploadError.message
+      );
+    } else {
+      patch.failure_screenshot_path = storagePath;
+    }
+  }
+
+  await updateApplicationStatus(client, applicationId, userId, patch);
 
   await client
     .from("jobs")
@@ -181,6 +204,7 @@ async function fillPhase(
     extraValues,
     resumeFile,
     confirmSubmission: confirmed,
+    coverLetter: context.application.cover_letter,
   });
 
   if (confirmed) {
@@ -203,19 +227,20 @@ async function fillPhase(
 }
 
 async function processOne(client: SupabaseClient, row: QueueRow) {
-  const { application, job } = await loadApplicationContext(client, row.id, row.user_id);
-  const confirmed = Boolean(application.confirmed_at);
-
-  const needsDetection = !Array.isArray(application.detected_fields) || application.detected_fields.length === 0;
-
-  if (!confirmed && needsDetection) {
-    const result = await detectPhase(client, row.id, row.user_id, job.id, job.job_url);
-    if (result.status === "missing_profile_info") {
-      return;
-    }
-  }
-
   try {
+    const { application, job } = await loadApplicationContext(client, row.id, row.user_id);
+    const confirmed = Boolean(application.confirmed_at);
+
+    const needsDetection =
+      !Array.isArray(application.detected_fields) || application.detected_fields.length === 0;
+
+    if (!confirmed && needsDetection) {
+      const result = await detectPhase(client, row.id, row.user_id, job.id, job.job_url);
+      if (result.status === "missing_profile_info") {
+        return;
+      }
+    }
+
     const result = await fillPhase(
       client,
       row.id,
@@ -245,14 +270,14 @@ async function processOne(client: SupabaseClient, row: QueueRow) {
     }
 
     console.error(`[worker] Application ${row.id} failed:`, error);
-    await markFailed(client, row.id, row.user_id, job.id, error);
+    await markFailed(client, row.id, row.user_id, row.job_id, error);
   }
 }
 
 async function tick(client: SupabaseClient) {
   const { data: rows, error } = await client
     .from("job_applications")
-    .select("id, user_id, status, confirmed_at, detected_fields, attempts")
+    .select("id, job_id, user_id, status, confirmed_at, detected_fields, attempts")
     .in("status", ["queued"])
     .order("updated_at", { ascending: true })
     .limit(5);

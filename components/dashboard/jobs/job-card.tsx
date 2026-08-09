@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, Clock, DollarSign, Bookmark, BookmarkCheck, Building2 } from "lucide-react";
+import { MapPin, Clock, DollarSign, Bookmark, BookmarkCheck, Building2, Rocket, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PLATFORM_BY_ID } from "@/lib/jobs";
 import type { DashboardJob } from "@/lib/jobs";
 import { ApplyDialog } from "@/components/dashboard/jobs/apply-dialog";
+import { isSupportedAtsUrl } from "@/lib/automation/ats";
 
 type JobCardProps = {
   job: DashboardJob;
@@ -52,6 +53,7 @@ export function JobCard({ job, onSavedChange }: JobCardProps) {
   const tone = matchTone(job.match_score);
   const tags = Array.isArray(job.tags) ? (job.tags as string[]) : [];
   const companyInitial = (job.company ?? job.title).trim().charAt(0).toUpperCase();
+  const isAutoApplySupported = job.ats_supported ?? (job.job_url ? isSupportedAtsUrl(job.job_url) : false);
 
   async function handleSaveToggle() {
     setSaving(true);
@@ -125,15 +127,34 @@ export function JobCard({ job, onSavedChange }: JobCardProps) {
               </div>
             </div>
 
-            {platform && (
-              <Badge
-                variant="outline"
-                className="shrink-0"
-                style={{ borderColor: `${platform.accent}40`, color: platform.accent }}
-              >
-                {platform.label}
-              </Badge>
-            )}
+            <div className="flex flex-col items-end gap-1.5 shrink-0">
+              {platform && (
+                <Badge
+                  variant="outline"
+                  className="shrink-0"
+                  style={{ borderColor: `${platform.accent}40`, color: platform.accent }}
+                >
+                  {platform.label}
+                </Badge>
+              )}
+              {isAutoApplySupported ? (
+                <Badge
+                  variant="outline"
+                  className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold"
+                >
+                  <Rocket className="size-3" />
+                  <span>Auto Apply Supported</span>
+                </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20 flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold"
+                >
+                  <ExternalLink className="size-3" />
+                  <span>Manual Apply</span>
+                </Badge>
+              )}
+            </div>
           </div>
 
           {tags.length > 0 && (

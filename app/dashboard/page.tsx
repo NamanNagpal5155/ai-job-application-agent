@@ -16,7 +16,22 @@ function isMissingResumesTableError(error: { code?: string; message?: string } |
   );
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const { section, checkout } = await searchParams;
+  const sectionParam = Array.isArray(section) ? section[0] : section;
+  const checkoutParam = Array.isArray(checkout) ? checkout[0] : checkout;
+
+  let initialNotice: string | null = null;
+  if (checkoutParam === "success") {
+    initialNotice = "Your subscription is active. Enjoy your AI applies!";
+  } else if (checkoutParam === "cancelled") {
+    initialNotice = "Checkout was cancelled. No changes were made.";
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -110,6 +125,8 @@ export default async function DashboardPage() {
       profile={profile}
       resumes={resumes}
       needsOnboarding={!hasResume || !hasProfileInfo}
+      initialSection={sectionParam}
+      initialNotice={initialNotice}
       subscription={subscriptionInfo}
     />
   );

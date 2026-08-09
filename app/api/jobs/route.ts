@@ -4,6 +4,7 @@ import {
   buildSearchProfile,
   cleanSearchToken,
 } from "@/lib/jobs";
+import { isSupportedAtsUrl } from "@/lib/automation/ats";
 import {
   fetchJobsFromSources,
   findworkConfigured,
@@ -35,6 +36,12 @@ type JobRow = {
   saved_status: boolean;
   fetched_at: string;
 };
+
+type SerializedJob = JobRow & { ats_supported: boolean };
+
+function serializeJob(row: JobRow): SerializedJob {
+  return { ...row, ats_supported: isSupportedAtsUrl(row.job_url) };
+}
 
 function enabledSources(): JobSourceId[] {
   return JOB_SOURCES.filter((source) => !source.requiresToken || findworkConfigured()).map(
@@ -111,7 +118,7 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({
-      jobs: savedJobs ?? [],
+      jobs: (savedJobs ?? []).map(serializeJob),
       platforms: [],
       fetchedAt: new Date().toISOString(),
       fromCache: true,
@@ -206,7 +213,7 @@ export async function GET(request: Request) {
   const jobs = (finalJobs ?? []) as unknown as JobRow[];
 
   return NextResponse.json({
-    jobs,
+    jobs: jobs.map(serializeJob),
     platforms: sources.map((source) => ({
       id: source,
       label: SOURCE_BY_ID.get(source)?.label ?? source,

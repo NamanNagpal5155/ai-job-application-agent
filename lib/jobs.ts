@@ -19,6 +19,7 @@ export type DashboardJob = {
   source_url: string | null;
   applied_status: string;
   saved_status: boolean;
+  ats_supported: boolean;
   fetched_at: string;
 };
 
