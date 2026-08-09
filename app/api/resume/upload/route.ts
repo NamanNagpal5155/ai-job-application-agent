@@ -1,8 +1,11 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
 import { NextResponse } from "next/server";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { type ParsedResume, normalizeGeminiResume } from "@/lib/resume";
+import { isOllamaUnavailableError } from "@/lib/ai";
+import { parseResumeWithOllama } from "@/lib/ai/resume";
+import type { ParsedResume } from "@/lib/resume";
+
+const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 
 function sanitizeFileName(fileName: string) {
   return fileName
@@ -12,121 +15,30 @@ function sanitizeFileName(fileName: string) {
     .replace(/^-|-$/g, "");
 }
 
-async function parseResumeWithGemini(params: {
-  buffer: Buffer;
-  mimeType: string;
-  fileName: string;
-}) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const preferredModel = process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
-  const fallbackModel = "gemini-1.5-flash";
-
-  if (!apiKey) {
-    throw new Error("GEMINI_API_KEY is not configured.");
-  }
-
-  const client = new GoogleGenerativeAI(apiKey);
-  const prompt = [
-    "Extract the resume into structured JSON only.",
-    "Return the following top-level keys: profile, summary, skills, experience, education, projects, certifications, links, otherDetails.",
-    "profile must include fullName, email, phone, location, headline, website.",
-    "experience items must include companyName, jobTitle, duration, responsibilities.",
-    "education items must include institution, degree, duration, details.",
-    "projects items must include name, description, technologies, links.",
-    "Use arrays for list fields and strings for single-value fields.",
-    "Do not wrap the result in markdown fences.",
-  ].join(" ");
-
-  async function runModel(modelName: string) {
-    const model = client.getGenerativeModel({ model: modelName });
-
-    return model.generateContent({
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: prompt },
-            {
-              inlineData: {
-                data: params.buffer.toString("base64"),
-                mimeType: params.mimeType,
-              },
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: "application/json",
-        temperature: 0.2,
-      },
-    });
-  }
-
-  let result;
-
-  try {
-    result = await runModel(preferredModel);
-  } catch {
-    result = await runModel(fallbackModel);
-  }
-
-  return normalizeGeminiResume(result.response.text());
-}
-
-type GeminiFailure = {
-  code: "GEMINI_API_KEY_MISSING" | "GEMINI_AUTH_FAILED" | "GEMINI_QUOTA_EXCEEDED" | "GEMINI_MODEL_INVALID";
+type AiFailure = {
+  code: "AI_SERVICE_UNAVAILABLE" | "AI_AUTH_FAILED" | "AI_MODEL_INVALID";
   message: string;
   status: number;
 };
 
-function classifyGeminiFailure(error: unknown): GeminiFailure | null {
-  const errorObject = error as {
-    status?: number;
-    statusCode?: number;
-    code?: string;
-    message?: string;
-  } | null;
-
-  const status = errorObject?.status ?? errorObject?.statusCode;
-  const message = (errorObject?.message ?? "").toLowerCase();
-  const code = (errorObject?.code ?? "").toLowerCase();
-
-  if (
-    status === 401 ||
-    status === 403 ||
-    message.includes("api key") ||
-    message.includes("unauthorized") ||
-    message.includes("permission denied") ||
-    code.includes("unauthorized") ||
-    code.includes("permission")
-  ) {
+function classifyAiFailure(error: unknown): AiFailure | null {
+  if (isOllamaUnavailableError(error)) {
     return {
-      code: "GEMINI_AUTH_FAILED",
-      message: "Gemini API key is invalid or not authorized.",
-      status: 401,
+      code: error.code as "AI_SERVICE_UNAVAILABLE",
+      message: error.message,
+      status: error.status,
     };
   }
 
+  const message = (error as { message?: string })?.message?.toLowerCase() ?? "";
+
   if (
-    status === 429 ||
-    message.includes("quota") ||
-    message.includes("too many requests") ||
-    message.includes("rate limit") ||
-    message.includes("resource has been exhausted") ||
-    code.includes("quota") ||
-    code.includes("rate")
+    message.includes("model") &&
+    (message.includes("not found") || message.includes("does not support"))
   ) {
     return {
-      code: "GEMINI_QUOTA_EXCEEDED",
-      message: "Gemini quota appears to be exhausted or rate-limited.",
-      status: 429,
-    };
-  }
-
-  if (message.includes("model") && message.includes("not found")) {
-    return {
-      code: "GEMINI_MODEL_INVALID",
-      message: "Gemini model is not available. Check GEMINI_MODEL or use the default model.",
+      code: "AI_MODEL_INVALID",
+      message: "The configured Ollama model is not installed. Pull it with `ollama pull <model>`.",
       status: 400,
     };
   }
@@ -155,6 +67,26 @@ function createEmptyParsedResume(): ParsedResume {
   };
 }
 
+function isMissingResumesTableError(error: { code?: string; message?: string } | null) {
+  if (!error) {
+    return false;
+  }
+
+  return (
+    error.code === "42P01" ||
+    error.message?.includes("public.resumes") ||
+    error.message?.includes("schema cache")
+  );
+}
+
+function isMissingProfileColumnError(error: { code?: string; message?: string } | null) {
+  if (!error) {
+    return false;
+  }
+
+  return error.code === "42703" || error.message?.includes("schema cache") || error.message?.includes("column");
+}
+
 function getSupabaseProjectUrl() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 
@@ -173,7 +105,9 @@ async function ensureResumeBucket() {
   const serviceRoleKey = getSupabaseServiceRoleKey();
 
   if (!serviceRoleKey) {
-    return false;
+    throw new Error(
+      "SUPABASE_SERVICE_ROLE_KEY is not configured. Add it to .env.local or create the resumes bucket manually in Supabase Storage."
+    );
   }
 
   const response = await fetch(`${getSupabaseProjectUrl()}/storage/v1/bucket`, {
@@ -219,6 +153,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "The uploaded file is empty." }, { status: 400 });
   }
 
+  if (file.size > MAX_RESUME_BYTES) {
+    return NextResponse.json(
+      { error: "The resume is too large. Upload a file of 10 MB or less." },
+      { status: 413 }
+    );
+  }
+
   const allowedTypes = new Set([
     "application/pdf",
     "application/msword",
@@ -255,10 +196,14 @@ export async function POST(request: Request) {
   ) {
     try {
       await ensureResumeBucket();
-    } catch {
+    } catch (error) {
       return NextResponse.json(
         {
           error: "STORAGE_BUCKET_MISSING",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Create the resumes bucket in Supabase Storage and ensure SUPABASE_SERVICE_ROLE_KEY is configured.",
         },
         { status: 400 }
       );
@@ -281,18 +226,19 @@ export async function POST(request: Request) {
   let parseWarning: string | null = null;
 
   try {
-    parsedResume = await parseResumeWithGemini({
+    parsedResume = await parseResumeWithOllama({
       buffer,
       mimeType: file.type,
       fileName: file.name,
     });
   } catch (error) {
-    const geminiFailure = classifyGeminiFailure(error);
+    const aiFailure = classifyAiFailure(error);
 
-    if (geminiFailure) {
+    if (aiFailure) {
+      await bucket.remove([storagePath]).catch(() => undefined);
       return NextResponse.json(
-        { error: geminiFailure.code, message: geminiFailure.message },
-        { status: geminiFailure.status }
+        { error: aiFailure.code, message: aiFailure.message },
+        { status: aiFailure.status }
       );
     }
 
@@ -319,7 +265,7 @@ export async function POST(request: Request) {
       .select("*")
       .single();
 
-    if (resumeInsert.error) {
+    if (resumeInsert.error && !isMissingResumesTableError(resumeInsert.error)) {
       throw new Error(resumeInsert.error.message);
     }
 
@@ -354,6 +300,38 @@ export async function POST(request: Request) {
       onConflict: "id",
     });
 
+    if (profileUpdate.error && isMissingProfileColumnError(profileUpdate.error)) {
+      const fallbackProfilePayload = {
+        id: user.id,
+        email: user.email,
+        full_name: nextDisplayName,
+      };
+
+      const fallbackUpdate = await storageClient.from("profiles").upsert(fallbackProfilePayload, {
+        onConflict: "id",
+      });
+
+      if (fallbackUpdate.error) {
+        throw new Error(fallbackUpdate.error.message);
+      }
+
+      await supabase.auth.updateUser({
+        data: {
+          full_name: nextDisplayName,
+        },
+      });
+
+      return NextResponse.json({
+        ok: true,
+        resume: resumeInsert.data ?? null,
+        profile: fallbackProfilePayload,
+        warning:
+          "Your profiles table is missing the resume-onboarding columns, so only the basic profile fields were saved. Apply the resume onboarding migration to save the full profile data.",
+        missingResumesTable: Boolean(resumeInsert.error && isMissingResumesTableError(resumeInsert.error)),
+        missingProfileColumns: true,
+      });
+    }
+
     if (profileUpdate.error) {
       throw new Error(profileUpdate.error.message);
     }
@@ -366,9 +344,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
-      resume: resumeInsert.data,
+      resume: resumeInsert.data ?? null,
       profile: profilePayload,
       warning: parseWarning,
+      missingResumesTable: Boolean(resumeInsert.error && isMissingResumesTableError(resumeInsert.error)),
     });
   } catch (error) {
     await bucket.remove([storagePath]).catch(() => undefined);

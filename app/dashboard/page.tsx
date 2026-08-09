@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import DashboardShell from "@/components/dashboard/dashboard-shell";
 import { DashboardProfile, DashboardResume } from "@/lib/resume";
+import { getPlan, remainingApplies } from "@/lib/subscriptions";
 
 function isMissingResumesTableError(error: { code?: string; message?: string } | null) {
   if (!error) {
@@ -58,6 +59,36 @@ export default async function DashboardPage() {
     })
   );
 
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [subscriptionResult, usageResult] = await Promise.all([
+    supabase.from("user_subscriptions").select("*").eq("user_id", user.id).maybeSingle(),
+    supabase
+      .from("subscription_usage")
+      .select("ai_applies_count")
+      .eq("user_id", user.id)
+      .eq("usage_date", today)
+      .maybeSingle(),
+  ]);
+
+  const subscription =
+    !subscriptionResult.error && subscriptionResult.data ? subscriptionResult.data : null;
+  const usedToday =
+    !usageResult.error && usageResult.data
+      ? ((usageResult.data.ai_applies_count as number | undefined) ?? 0)
+      : 0;
+
+  const plan = getPlan(subscription?.plan as string | null | undefined);
+
+  const subscriptionInfo = {
+    plan: plan.id,
+    plan_name: plan.name,
+    unlimited: plan.unlimited,
+    used_today: usedToday,
+    remaining: remainingApplies(subscription?.plan as string | null | undefined, usedToday),
+    status: subscription?.status ?? "inactive",
+  };
+
   const hasResume = Boolean(profile?.resume_uploaded_at || resumes.length > 0);
   const hasProfileInfo = Boolean(
     profile?.full_name ||
@@ -79,6 +110,7 @@ export default async function DashboardPage() {
       profile={profile}
       resumes={resumes}
       needsOnboarding={!hasResume || !hasProfileInfo}
+      subscription={subscriptionInfo}
     />
   );
 }
